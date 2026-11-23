@@ -12,13 +12,13 @@ The checked-in configuration does not provision Coolify, DNS, TLS, or PostgreSQL
 
 Build each image with the repository root as context.
 
-| Application | Dockerfile                  | Internal port / behavior                                        |
-| ----------- | --------------------------- | --------------------------------------------------------------- |
-| API         | `apps/api/Dockerfile`       | `API_PORT`, default 5001; long-running server                   |
-| Web         | `apps/web/Dockerfile`       | 80; static SPA with history fallback                            |
-| Docs        | `apps/docs/Dockerfile`      | 80; static Docusaurus site                                      |
-| Worker      | `apps/worker/Dockerfile`    | No listener; migrates, optionally promotes an admin, then exits |
-| Simulator   | `apps/simulator/Dockerfile` | No listener; ongoing demo occupancy updates when enabled        |
+| Application | Dockerfile                    | Internal port / behavior                                        |
+| ----------- | ----------------------------- | --------------------------------------------------------------- |
+| API         | `deploy/api/Dockerfile`       | `API_PORT`, default 5001; long-running server                   |
+| Web         | `deploy/web/Dockerfile`       | 80; static SPA with history fallback                            |
+| Docs        | `deploy/docs/Dockerfile`      | 80; static Docusaurus site                                      |
+| Worker      | `deploy/worker/Dockerfile`    | No listener; migrates, optionally promotes an admin, then exits |
+| Simulator   | `deploy/simulator/Dockerfile` | No listener; ongoing demo occupancy updates when enabled        |
 
 The web Nginx configuration does **not** proxy `/api` and does not consume
 `API_UPSTREAM`. Choose a browser-reachable API origin using the web image's
@@ -121,7 +121,7 @@ production databases.
 Build locally from the repository root:
 
 ```bash
-docker build -f apps/simulator/Dockerfile -t cluster-map-simulator .
+docker build -f deploy/simulator/Dockerfile -t cluster-map-simulator .
 docker run --rm --network host --env-file .env cluster-map-simulator
 ```
 

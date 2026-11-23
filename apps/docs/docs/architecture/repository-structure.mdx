@@ -65,9 +65,9 @@ defines membership; `tsconfig.base.json`, `.oxlintrc.json`, and `.oxfmtrc.json`
 configure TypeScript, Oxlint, and Oxfmt.
 
 `.env.example` provides runtime defaults. `docker-compose.dev.yml` runs the
-full development stack using `Dockerfile.dev` without Infisical. Each of
-`apps/api`, `apps/web`, `apps/docs`, `apps/worker`, and `apps/simulator`
-contains its own `Dockerfile`. API, worker, and simulator have Infisical entrypoints.
+full development stack using `Dockerfile.dev` without Infisical. Production
+Dockerfiles live under `deploy/<app>/Dockerfile` for `api`, `web`, `docs`,
+`worker`, and `simulator`. API, worker, and simulator have Infisical entrypoints.
 `apps/web/nginx.web.conf` serves the frontend without API proxying;
 `apps/docs/nginx.docs.conf` serves documentation.
 

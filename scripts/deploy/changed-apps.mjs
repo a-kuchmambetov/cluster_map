@@ -28,7 +28,10 @@ export function selectApps(paths) {
     return [...apps];
   }
   return apps.filter((app) =>
-    paths.some((path) => path.startsWith(`apps/${app}/`)),
+    paths.some(
+      (path) =>
+        path.startsWith(`apps/${app}/`) || path.startsWith(`deploy/${app}/`),
+    ),
   );
 }
 

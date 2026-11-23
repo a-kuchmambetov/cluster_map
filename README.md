@@ -199,8 +199,9 @@ node --test scripts/deploy/*.test.mjs
 
 ### Deployment
 
-Each app (`api`, `web`, `docs`, `worker`, `simulator`) has its own Dockerfile in
-its app directory. Build each one with the repository root as the build context.
+Each app (`api`, `web`, `docs`, `worker`, `simulator`) has its own Dockerfile at
+`deploy/<app>/Dockerfile`. Build each one with the repository root as the build
+context, for example `docker build -f deploy/api/Dockerfile .`.
 Pushes to `staging` and `main` build the changed images, publish them to GHCR,
 and trigger a Coolify webhook. API, worker, and simulator containers load their
 secrets from Infisical at startup. See

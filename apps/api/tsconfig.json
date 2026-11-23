@@ -10,6 +10,6 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["src", "__TEST__", "../../packages/errors/app-error.ts"],
+  "include": ["src", "tests", "../../packages/errors/app-error.ts"],
   "exclude": ["node_modules", "dist"]
 }
