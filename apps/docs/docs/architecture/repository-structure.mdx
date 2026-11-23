@@ -22,10 +22,11 @@ apps/
       scripts/         # Local demo seed
       app.ts           # Express setup
       index.ts         # Server startup
-    __TEST__/
-      unit/            # Unit suites mirroring src/ structure
+    tests/
+      src/             # Unit suites mirroring src/ structure
       integration/     # API integration suites
       helpers/         # Shared test dependencies and fakes
+      fixtures/        # Test fixtures (e.g. shutdown harness)
   web/src/
     app/             # Route table and providers
     features/admin/  # User listing, approvals, deletion
@@ -77,9 +78,9 @@ behavior is documented in the reference and architecture sections.
 ## Source ownership
 
 API features colocate routes, controllers, services, repositories, and schemas.
-All API tests live under `apps/api/__TEST__`: `unit/` mirrors the `src/`
-structure, `integration/` holds integration suites, and `helpers/` holds shared
-test dependencies and fakes.
+All API tests live under `apps/api/tests`: `src/` holds unit suites mirroring
+the `src/` structure, `integration/` holds integration suites, `helpers/` holds
+shared test dependencies and fakes, and `fixtures/` holds test fixtures.
 Database models belong in `@repo/db`; DTOs shared between API and web belong in
 `@repo/types`. Current admin and cluster Zod schemas are feature-local, not in
 `@repo/validators`; the auth feature has no request schema.

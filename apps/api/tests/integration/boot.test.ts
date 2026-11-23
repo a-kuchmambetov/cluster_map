@@ -136,7 +136,7 @@ it.each(["http", "database"])(
   async (mode) => {
     const child = spawn(
       process.execPath,
-      ["--import", "tsx", "__TEST__/fixtures/shutdown.ts", mode],
+      ["--import", "tsx", "tests/fixtures/shutdown.ts", mode],
       { cwd: apiDirectory, stdio: ["ignore", "pipe", "pipe"] },
     );
     onTestFinished(() => {

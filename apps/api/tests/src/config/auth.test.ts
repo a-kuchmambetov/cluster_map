@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { db } from "@repo/db";
-import { createAuth } from "../../../../src/config/auth.js";
+import { createAuth } from "../../../src/config/auth.js";
 
 // Constructing the auth factory does not connect to PostgreSQL. These exercise
 // the configured hooks directly; the real adapter flow remains opt-in.
