@@ -20,7 +20,10 @@ This is an **Untitled UI React** component library project built with:
 
 ```typescript
 // ✅ Correct
-import { Button as AriaButton, TextField as AriaTextField } from "react-aria-components";
+import {
+  Button as AriaButton,
+  TextField as AriaTextField,
+} from "react-aria-components";
 // ❌ Incorrect
 import { Button, TextField } from "react-aria-components";
 ```
@@ -118,16 +121,16 @@ Located in `components/application/`, these are complex UI patterns:
 
 ```typescript
 interface CommonProps {
-    size?: "sm" | "md" | "lg";
-    isDisabled?: boolean;
-    isLoading?: boolean;
-    // ... other common props
+  size?: "sm" | "md" | "lg";
+  isDisabled?: boolean;
+  isLoading?: boolean;
+  // ... other common props
 }
 
 interface ButtonProps extends CommonProps, HTMLButtonElement {
-    color?: "primary" | "secondary" | "tertiary";
-    iconLeading?: FC | ReactNode;
-    iconTrailing?: FC | ReactNode;
+  color?: "primary" | "secondary" | "tertiary";
+  iconLeading?: FC | ReactNode;
+  iconTrailing?: FC | ReactNode;
 }
 ```
 
@@ -146,20 +149,20 @@ To change the main brand color across the entire application:
 1. **Update Brand Color Variables**: Edit `src/styles/theme.css` and modify the `--color-brand-*` variables
 2. **Maintain Color Scale**: Ensure you provide a complete color scale from 25 to 950 with proper contrast ratios
 3. **Example Brand Color Scale**:
-    ```css
-    --color-brand-25: rgb(252 250 255); /* Lightest tint */
-    --color-brand-50: rgb(249 245 255);
-    --color-brand-100: rgb(244 235 255);
-    --color-brand-200: rgb(233 215 254);
-    --color-brand-300: rgb(214 187 251);
-    --color-brand-400: rgb(182 146 246);
-    --color-brand-500: rgb(158 119 237); /* Base brand color */
-    --color-brand-600: rgb(127 86 217); /* Primary interactive color */
-    --color-brand-700: rgb(105 65 198);
-    --color-brand-800: rgb(83 56 158);
-    --color-brand-900: rgb(66 48 125);
-    --color-brand-950: rgb(44 28 95); /* Darkest shade */
-    ```
+   ```css
+   --color-brand-25: rgb(252 250 255); /* Lightest tint */
+   --color-brand-50: rgb(249 245 255);
+   --color-brand-100: rgb(244 235 255);
+   --color-brand-200: rgb(233 215 254);
+   --color-brand-300: rgb(214 187 251);
+   --color-brand-400: rgb(182 146 246);
+   --color-brand-500: rgb(158 119 237); /* Base brand color */
+   --color-brand-600: rgb(127 86 217); /* Primary interactive color */
+   --color-brand-700: rgb(105 65 198);
+   --color-brand-800: rgb(83 56 158);
+   --color-brand-900: rgb(66 48 125);
+   --color-brand-950: rgb(44 28 95); /* Darkest shade */
+   ```
 
 The color scale automatically adapts to both light and dark modes through the CSS variable system.
 
@@ -167,18 +170,18 @@ The color scale automatically adapts to both light and dark modes through the CS
 
 ```typescript
 export const styles = sortCx({
-    common: {
-        root: "base-classes-here",
-        icon: "icon-classes-here",
-    },
-    sizes: {
-        sm: { root: "small-size-classes" },
-        md: { root: "medium-size-classes" },
-    },
-    colors: {
-        primary: { root: "primary-color-classes" },
-        secondary: { root: "secondary-color-classes" },
-    },
+  common: {
+    root: "base-classes-here",
+    icon: "icon-classes-here",
+  },
+  sizes: {
+    sm: { root: "small-size-classes" },
+    md: { root: "medium-size-classes" },
+  },
+  colors: {
+    primary: { root: "primary-color-classes" },
+    secondary: { root: "secondary-color-classes" },
+  },
 });
 ```
 
@@ -290,8 +293,8 @@ All components use `opacity-50` for disabled states instead of individual disabl
 
 ```typescript
 const Select = SelectComponent as typeof SelectComponent & {
-    Item: typeof SelectItem;
-    ComboBox: typeof ComboBox;
+  Item: typeof SelectItem;
+  ComboBox: typeof ComboBox;
 };
 Select.Item = SelectItem;
 Select.ComboBox = ComboBox;
@@ -526,7 +529,11 @@ Badge components for status indicators and labels.
 **Import:**
 
 ```typescript
-import { Badge, BadgeWithDot, BadgeWithIcon } from "@/components/base/badges/badges";
+import {
+  Badge,
+  BadgeWithDot,
+  BadgeWithIcon,
+} from "@/components/base/badges/badges";
 ```
 
 **Common Props:**
