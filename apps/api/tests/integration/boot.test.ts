@@ -27,7 +27,7 @@ describe("API entrypoint signal smoke", () => {
       await once(blackhole, "listening");
       const pgPort = (blackhole.address() as { port: number }).port;
       const child = spawn(
-        // Match dev Compose: signal the watcher itself, never its API child.
+        // Match `pnpm dev`: signal the tsx watcher itself, never its API child.
         mode === "development" ? "./node_modules/.bin/tsx" : process.execPath,
         mode === "development"
           ? ["watch", "--include", "./src", "./src/index.ts"]

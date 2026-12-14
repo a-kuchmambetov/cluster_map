@@ -93,8 +93,7 @@ new worker to apply migration 0004 before reopening traffic. Alternatively,
 replace every API/worker instance with this version while retaining the column,
 then run the worker; do not send old web clients to the new API because the
 administration contract has changed. A fresh installation can run all migrations
-before starting the new applications. Development Compose's migration-first
-startup is safe when the old stack has been stopped.
+before starting the new applications.
 
 New readiness selects only the current ORM columns, so it can be ready before
 the obsolete column is dropped; it is not proof that migration 0004 ran. Check
@@ -157,8 +156,7 @@ query `two_factor`, validate layout, or prove occupancy freshness or successful
 sign-in. Neither endpoint is a deployment gate in the workflows. API Docker
 health checks use `/api/health` and the effective port recorded by the entrypoint.
 Web/docs health checks only test static hosting. Use `/api/health/ready` as the
-load-balancer traffic/readiness probe. The development Compose API probe deliberately
-uses readiness so `web` waits for migrations and usable API configuration.
+load-balancer traffic/readiness probe.
 
 ## Graceful shutdown
 
@@ -180,13 +178,7 @@ does not depend on an async stdout queue. Blocking event-loop or stdout operatio
 still require the container runtime's external kill deadline.
 
 Configure the orchestrator termination grace period above the API deadline (for
-example, 15 seconds for the default 10 seconds). Development Compose sets
-`stop_grace_period: 15s` and launches `tsx watch` directly from the API directory,
-so the container init forwards stop signals to the watcher, which relays them to
-the API Node process. The watcher retains source reloads but force-kills its child
-after five seconds; dev Compose therefore sets `SHUTDOWN_TIMEOUT_MS=4000` so the
-API can enforce its own deadline first. The 15-second container grace period does
-not extend the watcher's five-second limit. API shutdown does not stop the worker,
+example, 15 seconds for the default 10 seconds). API shutdown does not stop the worker,
 simulator, or a database server; these processes have separate ownership.
 
 The public `/privacy` and `/terms` pages identify the operator and contact
@@ -197,10 +189,10 @@ implement or verify; confirm those against the deployment before release. See
 
 ## Local development and recovery
 
-`docker-compose.dev.yml` runs PostgreSQL, the migration worker, API, web, and docs,
-with an optional simulator profile. It uses `Dockerfile.dev` without Infisical.
-See [Local Development](../getting-started/local-development#run-everything-in-docker)
-for startup, seeding, and reload behavior. Production uses the app Dockerfiles above.
+`docker-compose.dev.yml` runs PostgreSQL 17 for local development; application
+services run on the host via `pnpm`. See
+[Local Development](../getting-started/local-development#database) for database
+startup and seeding. Production uses the app Dockerfiles above.
 
 Keep a record of healthy image references and a tested database backup/restore
 procedure. Rollback requires selecting compatible earlier images in the deployment

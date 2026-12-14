@@ -65,8 +65,8 @@ The root `package.json` coordinates workspace commands. `pnpm-workspace.yaml`
 defines membership; `tsconfig.base.json`, `.oxlintrc.json`, and `.oxfmtrc.json`
 configure TypeScript, Oxlint, and Oxfmt.
 
-`.env.example` provides runtime defaults. `docker-compose.dev.yml` runs the
-full development stack using `Dockerfile.dev` without Infisical. Production
+`.env.example` provides runtime defaults. `docker-compose.dev.yml` runs
+PostgreSQL 17 for local development. Production
 Dockerfiles live under `deploy/<app>/Dockerfile` for `api`, `web`, `docs`,
 `worker`, and `simulator`. API, worker, and simulator have Infisical entrypoints.
 `apps/web/nginx.web.conf` serves the frontend without API proxying;

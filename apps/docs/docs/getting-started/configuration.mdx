@@ -99,9 +99,9 @@ Production API, worker, and simulator containers require Infisical bootstrap
 variables. Their default secret paths are `/api`, `/worker`, and `/simulator`,
 respectively. Configure runtime secrets
 on the destination; local `pnpm` commands use `.env` directly.
-`docker-compose.dev.yml` runs the complete development stack with `Dockerfile.dev`,
-local environment defaults, source mounts, and no Infisical. See
-[Local Development](./local-development#run-everything-in-docker).
+`docker-compose.dev.yml` runs only PostgreSQL 17 for local development, reading
+`PG_*` from `.env` with `app`/`app`/`app` on port `5432` as defaults. See
+[Local Development](./local-development#database).
 
 See [Environment Variables](../reference/environment-variables) and
 [Deployment](../operations/deployment).

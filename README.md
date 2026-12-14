@@ -72,13 +72,13 @@ phone, without walking between rooms.
 
 ### Prerequisites
 
-| Tool                    | Version                                                   |
-| ----------------------- | --------------------------------------------------------- |
-| Node.js                 | 24 (the version used in the Dockerfiles and CI)           |
-| pnpm                    | 11.5.2 (pinned in the root `package.json`)                |
-| Docker + Docker Compose | Any recent version (runs the database or whole dev stack) |
-| OpenSSL                 | Used to generate the auth secret                          |
-| GitHub OAuth App        | Optional; only needed to test GitHub sign-in              |
+| Tool                    | Version                                         |
+| ----------------------- | ----------------------------------------------- |
+| Node.js                 | 24 (the version used in the Dockerfiles and CI) |
+| pnpm                    | 11.5.2 (pinned in the root `package.json`)      |
+| Docker + Docker Compose | Any recent version (runs the local PostgreSQL)  |
+| OpenSSL                 | Used to generate the auth secret                |
+| GitHub OAuth App        | Optional; only needed to test GitHub sign-in    |
 
 ### 1. Install and configure
 
@@ -110,40 +110,6 @@ locally. For real GitHub sign-in, set the OAuth App callback to
 `http://localhost:5001/api/auth/callback/github`. Never commit `.env`. See
 [Environment Variables](apps/docs/docs/reference/environment-variables.mdx) for
 the full list.
-
-### Run everything with Docker (alternative to host pnpm)
-
-```bash
-docker compose -f docker-compose.dev.yml up --build
-```
-
-This starts PostgreSQL, the migration/admin worker, API, Vite web app, and
-Docusaurus without Infisical. Only Docker Compose is required; `.env` is optional.
-Compose supplies development auth settings and dummy GitHub credentials when
-values are missing or empty. Real GitHub sign-in requires your OAuth credentials.
-The worker must finish successfully before the API starts.
-
-Open the web app at http://localhost:5173, API at http://localhost:5001, and docs
-at http://localhost:3000. Application source is mounted for automatic reloads.
-Re-run with `--build` after changing dependencies, shared packages, or unmounted
-configuration. Compose reads `.env` for overrides; restart with `up -d` after
-changing it. Inside containers the database address is always `db:5432`.
-
-To add demo accounts and occupancy, run in another terminal:
-
-```bash
-docker compose -f docker-compose.dev.yml exec api pnpm db:seed
-# Optional, after seeding:
-docker compose -f docker-compose.dev.yml --profile simulator up -d simulator
-```
-
-Demo accounts have no password and cannot sign in, so the map can only be viewed
-with GitHub sign-in. To make yourself an administrator, sign in with GitHub once,
-set `ADMIN_EMAIL` in `.env` to that account's email, and restart the worker.
-
-Stop with `docker compose -f docker-compose.dev.yml --profile simulator down`;
-database data is preserved. The equivalent shortcuts are `pnpm dev:docker` and
-`pnpm dev:docker:down`. For host-based development, continue below.
 
 ### 2. Prepare the database
 
