@@ -13,7 +13,7 @@ pnpm --filter @repo/web test
 pnpm --filter @repo/web build
 ```
 
-Use `pnpm --filter @repo/web test:watch` for watch mode and `pnpm --filter @repo/web start` to preview a production build. The root `pnpm typecheck` includes this app. Unit and React hook tests use Vitest with Happy DOM; they are colocated with feature code and cover map transforms, request ownership, and SSE recovery.
+Use `pnpm --filter @repo/web test:watch` for watch mode and `pnpm --filter @repo/web start` to preview a production build. The root `pnpm typecheck` includes this app. Unit and React hook tests use Vitest with Happy DOM; they are colocated with feature code and cover protected routes and GitHub sign-in, administrator API calls and user management, public legal routes, map transforms, request ownership, and SSE recovery.
 
 The API must also be running for live data. See the [root README](../../README.md) for database and API setup.
 
@@ -34,6 +34,8 @@ src/
   main.tsx                 DOM mounting and global CSS
   app/                     Route composition and application providers
   pages/                   Thin route entry points
+  features/auth/           Sign-in screen, auth provider, session API, and route guard
+  features/admin/          Administrator user listing, approval, and deletion
   features/cluster-map/
     index.ts               Public feature entry point
     cluster-map-screen.tsx Feature screen composition
@@ -54,7 +56,7 @@ Pages consume features through `index.ts`. Feature internals use direct relative
 
 API transport contracts remain in `@repo/types`. Frontend-only view types stay in the feature. Layout and occupancy snapshots have independent requests; superseded requests are cancelled and cannot commit old data. Switching clusters hides previous data before effects start the replacement requests. Same-cluster refresh failures retain the last snapshot and mark it stale.
 
-The event stream opens after an occupancy snapshot loads. DB failures retain the stream and retry the snapshot every 30 seconds. Transport failures close the stream and require a successful fresh snapshot before reconnecting. Cleanup cancels timers and prevents reconnection after unmount or selection changes.
+The event stream opens after the occupancy request loads. Each connection starts with a full snapshot that replaces local occupancy, followed by deltas. DB failures retain the stream and mark occupancy stale until the server's recovery snapshot. Transport failures close the stream, mark occupancy stale and reconnect after 30 seconds; the new connection's snapshot resynchronizes. Cleanup cancels timers and prevents reconnection after unmount or selection changes.
 
 ## UI library audit
 
@@ -81,7 +83,7 @@ Untitled UI React open-source components are licensed under the MIT license, whi
 
 Public `/privacy` and `/terms` routes are available without account approval,
 including while session checks are loading or fail. A shared footer links to
-both on every route; sign-in and registration also link beside their introduction.
+both on every route; the sign-in screen also links beside its introduction.
 Content lives in `src/pages/legal-screen.tsx` and uses the existing theme tokens.
 
 The documents reflect the operator's supplied policies: Artem Kuchmambetov,
@@ -98,7 +100,9 @@ This is an administrator-handled
 policy, not an automated deletion feature. Hive staff and site administrators
 handle requests; the operator remains responsible for Cluster Map processing.
 The pages do not implement deletion, notification emails, age verification,
-consent collection, or a terms-acceptance record.
+consent collection, or a terms-acceptance record. The Privacy Policy still states
+that email/password sign-in is available; GitHub is the only implemented sign-in
+method, so that sentence is stale.
 
 Deployment details still require operational verification:
 
@@ -125,10 +129,12 @@ and [Finnish Competition and Consumer Authority guidance on unfair terms](https:
 
 ## Authentication
 
-`/login` and `/register` are public. `/` requires a valid Better Auth session and
-administrator approval. Registration displays a pending-approval result; it does
-not sign the user in. Approval uses the existing administrator API; no approval
-or password-reset UI is included.
+`/login` is public. `/` requires a valid Better Auth session and administrator
+approval. Sign-in is GitHub-only; a first sign-in creates an account that waits for
+approval. Approved administrators manage accounts at `/admin/users` (other users
+are redirected to `/`). The screen calls `GET /api/admin/users`,
+`POST /api/admin/users/:id/approve`, and `DELETE /api/admin/users/:id`, approving
+by user ID. There is no self-service approval.
 
 The auth provider checks `/api/auth/session` before mounting the map. Network
 failures show retry UI; `401` redirects to login and `403` hides private content.
@@ -141,7 +147,7 @@ origin. Use HTTPS in production. The API must allow credentialed CORS from
 same domain) so the default session cookie can accompany cross-origin requests.
 Verify login and EventSource in a deployed browser.
 
-Smoke checks: register and verify the pending result; approve the account via the
-existing administrator flow; sign in; reload `/`; sign out; attempt direct API
+Smoke checks: sign in with GitHub and verify the pending result; approve the account
+from `/admin/users` as an administrator; sign in; reload `/`; sign out; attempt direct API
 access without a cookie; revoke approval during an open map and verify access
 ends after the next request or stream check (20 seconds plus check latency).

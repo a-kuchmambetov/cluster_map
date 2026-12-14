@@ -1,6 +1,8 @@
+import type { AuthSessionResponse } from "@repo/types";
+import type { Auth } from "../../config/auth.js";
+import type * as authRepository from "./auth.repository.js";
 import { isAPIError } from "better-auth/api";
 import { AppError } from "@repo/errors";
-import type { LoginInput, RegisterInput } from "./auth.types";
 
 async function callAuth<T>(operation: () => Promise<T>): Promise<T> {
   try {
@@ -29,220 +31,97 @@ async function callAuth<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-// Load lazily so importing the app for health checks/tests does not initialize auth.
-export function register(body: RegisterInput, headers: Headers) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    await auth.api.signUpEmail({ body, headers });
-    return {
-      message:
-        "If registration is available, your account is awaiting administrator approval.",
-    };
-  });
-}
-export function confirm(token: string, headers: Headers) {
-  return callAuth(async () => {
-    await requireAdmin(headers);
-    const { approveUser } = await import("./auth.repository.js");
-    const approved = await approveUser(token);
-    if (!approved)
-      throw AppError.notFound(
-        "Approval token is invalid or has already been used",
-      );
-    return { message: "Account approved. The user can now log in." };
-  });
-}
-export function login(body: LoginInput, headers: Headers) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    const result = await auth.api.signInEmail({
-      body,
-      headers,
-      returnHeaders: true,
-    });
-    // twoFactor hook intercepts the credential check when 2FA is enabled:
-    // it deletes the session, sets a short-lived 2FA challenge cookie, and
-    // returns { twoFactorRedirect: true, twoFactorMethods } instead of a user.
-    if (
-      "twoFactorRedirect" in result.response &&
-      result.response.twoFactorRedirect === true
-    ) {
-      const challenge = result.response as unknown as {
-        twoFactorRedirect: true;
-        twoFactorMethods: string[];
-      };
+// Describe only the calls this service uses, without Better Auth's endpoint metadata.
+export type AuthApi = {
+  getSession(options: {
+    headers: Headers;
+    query?: { disableCookieCache: boolean };
+  }): Promise<{ user: Auth["$Infer"]["Session"]["user"] } | null>;
+  signInSocial(options: {
+    body: { provider: "github"; callbackURL: string };
+    headers: Headers;
+    returnHeaders: true;
+  }): Promise<{
+    headers: Headers;
+    response: { url?: string; redirect: boolean };
+  }>;
+  callbackOAuth(options: {
+    params: { id: "github" };
+    query: Record<string, string | undefined>;
+    headers: Headers;
+    asResponse: true;
+  }): Promise<Response>;
+  signOut(options: {
+    headers: Headers;
+    returnHeaders: true;
+  }): Promise<{ headers: Headers; response: unknown }>;
+};
+export type AuthRepository = typeof authRepository;
+
+export function createAuthService(
+  auth: { api: AuthApi },
+  repository: AuthRepository,
+) {
+  function getSession(headers: Headers): Promise<AuthSessionResponse> {
+    return callAuth(async () => {
+      const session = await auth.api.getSession({
+        headers,
+        query: { disableCookieCache: true },
+      });
+      if (!session) throw AppError.unauthorized("Authentication required");
+      const actor = await repository.findAuthUser(session.user.id);
+      if (!actor?.approved || !["user", "admin"].includes(actor.role))
+        throw AppError.forbidden("Account access has not been approved");
+      const { id, name, email, emailVerified, image } = session.user;
       return {
-        headers: result.headers,
-        body: {
-          twoFactorRedirect: true as const,
-          twoFactorMethods: challenge.twoFactorMethods,
+        user: {
+          id,
+          name,
+          email,
+          emailVerified,
+          image,
+          role: actor.role,
         },
       };
-    }
-    const { findAuthUser } = await import("./auth.repository.js");
-    const actor = await findAuthUser(result.response.user.id);
-    const { id, name, email, emailVerified, image } = result.response.user;
-    return {
-      headers: result.headers,
-      body: {
-        user: {
-          id,
-          name,
-          email,
-          emailVerified,
-          image,
-          role: actor?.role ?? "user",
-          twoFactorEnabled: result.response.user.twoFactorEnabled ?? false,
-        },
-      },
-    };
-  });
-}
-
-export function enableTwoFactor(
-  body: { password: string; method: "totp" },
-  headers: Headers,
-) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    return auth.api.enableTwoFactor({ body, headers });
-  });
-}
-
-export function verifyTOTP(
-  body: { code: string; trustDevice?: boolean },
-  headers: Headers,
-) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    const result = await auth.api.verifyTOTP({
-      body,
-      headers,
-      returnHeaders: true,
     });
-    const { findAuthUser } = await import("./auth.repository.js");
-    const actor = await findAuthUser(result.response.user.id);
-    const { id, name, email, emailVerified, image } = result.response.user;
-    return {
-      headers: result.headers,
-      body: {
-        user: {
-          id,
-          name,
-          email,
-          emailVerified,
-          image,
-          role: actor?.role ?? "user",
-          twoFactorEnabled: result.response.user.twoFactorEnabled ?? false,
-        },
-      },
-    };
-  });
-}
+  }
 
-export function disableTwoFactor(body: { password: string }, headers: Headers) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    return auth.api.disableTwoFactor({ body, headers, returnHeaders: true });
-  });
-}
-
-export function getSession(headers: Headers) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    const session = await auth.api.getSession({
-      headers,
-      query: { disableCookieCache: true },
+  function initiateGitHubSignIn(callbackURL: string, headers: Headers) {
+    return callAuth(async () => {
+      return auth.api.signInSocial({
+        body: { provider: "github", callbackURL },
+        headers,
+        returnHeaders: true,
+      });
     });
-    if (!session) throw AppError.unauthorized("Authentication required");
-    const { findAuthUser } = await import("./auth.repository.js");
-    const actor = await findAuthUser(session.user.id);
-    if (!actor?.approved)
-      throw AppError.forbidden("Account access has not been approved");
-    const { id, name, email, emailVerified, image } = session.user;
-    return {
-      user: {
-        id,
-        name,
-        email,
-        emailVerified,
-        image,
-        role: actor.role,
-        twoFactorEnabled: session.user.twoFactorEnabled ?? false,
-      },
-    };
-  });
-}
+  }
 
-export function initiateGitHubSignIn(callbackURL: string, headers: Headers) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    return auth.api.signInSocial({
-      body: { provider: "github", callbackURL },
-      headers,
-      returnHeaders: true,
+  function handleGitHubCallback(
+    query: Record<string, string | undefined>,
+    headers: Headers,
+  ) {
+    return callAuth(async () => {
+      return auth.api.callbackOAuth({
+        params: { id: "github" },
+        query,
+        headers,
+        asResponse: true,
+      });
     });
-  });
-}
+  }
 
-export function handleGitHubCallback(
-  query: Record<string, string | undefined>,
-  headers: Headers,
-) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    return auth.api.callbackOAuth({
-      params: { id: "github" },
-      query,
-      headers,
-      asResponse: true,
+  function logout(headers: Headers) {
+    return callAuth(async () => {
+      return auth.api.signOut({ headers, returnHeaders: true });
     });
-  });
+  }
+
+  return {
+    getSession,
+    initiateGitHubSignIn,
+    handleGitHubCallback,
+    logout,
+  };
 }
 
-export function logout(headers: Headers) {
-  return callAuth(async () => {
-    const { auth } = await import("../../config/auth.js");
-    return auth.api.signOut({ headers, returnHeaders: true });
-  });
-}
-
-async function requireAdmin(headers: Headers) {
-  const { auth } = await import("../../config/auth.js");
-  const session = await auth.api.getSession({ headers });
-  if (!session) throw AppError.unauthorized("Authentication required");
-  const { findAuthUser } = await import("./auth.repository.js");
-  // Read current privileges from the database, never from client input or cached claims.
-  const actor = await findAuthUser(session.user.id);
-  if (!actor?.approved || actor.role !== "admin")
-    throw AppError.forbidden("Administrator access required");
-  return session.user.id;
-}
-
-export function getPendingUsers(headers: Headers) {
-  return callAuth(async () => {
-    await requireAdmin(headers);
-    const { listPendingUsers } = await import("./auth.repository.js");
-    return { users: await listPendingUsers() };
-  });
-}
-
-export function getUsers(headers: Headers) {
-  return callAuth(async () => {
-    await requireAdmin(headers);
-    const { listUsers } = await import("./auth.repository.js");
-    return { users: await listUsers() };
-  });
-}
-
-export function deleteUser(id: string, headers: Headers) {
-  return callAuth(async () => {
-    const actorId = await requireAdmin(headers);
-    if (actorId === id)
-      throw AppError.forbidden("You cannot delete your own account");
-    const repository = await import("./auth.repository.js");
-    if (!(await repository.deleteUser(id)))
-      throw AppError.notFound("User not found");
-    return { message: "User deleted" };
-  });
-}
+export type AuthService = ReturnType<typeof createAuthService>;

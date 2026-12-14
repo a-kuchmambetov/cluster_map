@@ -1,5 +1,5 @@
-import type { z } from "zod";
-import type { registerSchema, loginSchema } from "./auth.schema";
+import type { AuthUser } from "@repo/types";
 
-export type RegisterInput = z.infer<typeof registerSchema>;
-export type LoginInput = z.infer<typeof loginSchema>;
+// Server-side identity, resolved afresh at the HTTP boundary. Never accept this
+// object from request parameters, bodies, headers, or OAuth profile fields.
+export type Actor = Readonly<Pick<AuthUser, "id" | "role">>;

@@ -9,9 +9,14 @@ Runtime settings come from environment variables; physical layout comes from
 
 ## Root environment file
 
-The API, worker, and database configuration load `../../.env` relative to their
-workspace working directories. Vite also uses the repository root as `envDir`.
-Existing process variables take precedence over dotenv values.
+API configuration (`apps/api/src/config/env.ts`) resolves the root `.env`
+relative to its own module, so source and compiled entry points read the same
+file regardless of working directory. The DB package, worker, simulator, and API
+seed script load `../../.env` relative to the working directory, so run them from
+their workspace directory (as the `pnpm --filter` scripts do). Vite uses the
+repository root as `envDir`. Existing process variables take precedence over
+dotenv values. Start the API from `apps/api` regardless: it loads
+`src/config/clusters.json` relative to its working directory.
 
 ```bash
 cp .env.example .env
@@ -43,38 +48,38 @@ because Vite has no API proxy. Do not commit the resulting `.env`.
 `API_PORT` defaults to 5001 and `WEB_ORIGIN` to `http://localhost:5173`.
 The DB client constructs a PostgreSQL URL from `PG_USER`, `PG_PASSWORD`,
 `PG_HOST`, `PG_PORT`, and `PG_DB`, defaulting to `app`, `app`, `localhost`,
-`5432`, and `app`. User/password are URL-encoded. Neither module reads
+`5432`, and `app`. User/password are URL-encoded. The DB client does not read
 `PG_PASSWORD_FILE` or a supplied `DATABASE_URL` environment variable.
 
-Auth initializes lazily when auth functionality or readiness is checked. `BETTER_AUTH_SECRET`
+The API validates all environment variables once at startup, then creates Better Auth
+before listening. Invalid configuration exits immediately. `BETTER_AUTH_SECRET`
 must have at least 32 characters, `BETTER_AUTH_URL` must be a URL, and both
-GitHub variables must be non-empty. This validation also applies to password
-login and the demo seed. For local password-only testing, non-empty dummy GitHub
-values satisfy validation, but GitHub sign-in requires real OAuth credentials.
+GitHub variables must be non-empty. For local testing without GitHub, non-empty
+dummy values satisfy validation, but GitHub sign-in requires real OAuth credentials.
 Set the OAuth App callback to `http://localhost:5001/api/auth/callback/github`
 for this example; change it when the auth origin changes.
 
-A healthy `/api/health` response does not validate auth configuration or prove
-that migrations have run. `/api/health/ready` additionally checks auth settings,
-selected schema tables, and auth initialization. It requires `WEB_ORIGIN` without
+A healthy `/api/health` response proves only that the HTTP process responds.
+`/api/health/ready` checks database reachability, URL settings, and selected schema tables. It requires `WEB_ORIGIN` without
 a path or trailing slash, and HTTPS web/auth URLs in production. It does not
 check the `two_factor` table or perform a sign-in round trip.
 
 Use `pnpm db:up`, `pnpm db:migrate`, and optionally `pnpm db:seed` for local setup.
 Alternatively, after building shared packages, `pnpm worker:dev` runs migrations
-and optional admin bootstrap once. Set both `ADMIN_EMAIL` and `ADMIN_PASSWORD`
-to create an initial administrator, or omit both for migrations only. The DB
+and optional admin promotion once. Set `ADMIN_EMAIL` to promote an account that
+has already signed in with GitHub, or omit it for migrations only. The DB
 client is shared by map reads and auth writes.
 
 ## CORS and environment mode
 
 Credentialed CORS allows exactly `WEB_ORIGIN` in every mode. Development wraps
-that same origin in an array; it does not add another origin. Auth `POST`,
-`DELETE`, `PATCH`, and `PUT` requests reject explicit untrusted browser origins
-and cross-site requests without an Origin header.
+that same origin in an array; it does not add another origin. Auth and admin
+`POST`, `DELETE`, `PATCH`, and `PUT` requests reject explicit untrusted browser
+origins and cross-site requests without an Origin header.
 
-`NODE_ENV=production` masks internal errors and enables JSON request logs.
-Other modes expose more diagnostic error information. See the
+`NODE_ENV=production` masks internal error responses. Pino emits structured JSON
+logs in every mode with `LOG_LEVEL=info` by default. Other modes expose more
+diagnostic information in error responses; logs omit raw error text in every mode. See the
 [API error envelope](../reference/api#error-envelope).
 
 ## Frontend configuration
@@ -90,12 +95,13 @@ Browser HTTP requests and EventSource connections include credentials.
 
 ## Container configuration
 
-Production API and worker containers require Infisical bootstrap variables. Their default
-secret paths are `/api` and `/worker`, respectively. Configure runtime secrets
+Production API, worker, and simulator containers require Infisical bootstrap
+variables. Their default secret paths are `/api`, `/worker`, and `/simulator`,
+respectively. Configure runtime secrets
 on the destination; local `pnpm` commands use `.env` directly.
-`docker-compose.dev.yml` runs the complete development stack with `Dockerfile.dev`,
-local environment defaults, source mounts, and no Infisical. See
-[Local Development](./local-development#run-everything-in-docker).
+`docker-compose.dev.yml` runs only PostgreSQL 17 for local development, reading
+`PG_*` from `.env` with `app`/`app`/`app` on port `5432` as defaults. See
+[Local Development](./local-development#database).
 
 See [Environment Variables](../reference/environment-variables) and
 [Deployment](../operations/deployment).

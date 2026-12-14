@@ -16,6 +16,11 @@ The Express application exposes these map and health endpoints:
 - `GET /api/clusters/:clusterNumber/config-validation`
 - `GET /api/clusters/:clusterNumber/events` — SSE stream
 
+Every response includes `X-Request-ID` (also exposed through CORS). UUID v4 client
+IDs are accepted; other values are replaced with a generated UUID. Request and
+5xx logs share this ID. During draining, new application requests receive `503`
+with `{ "status": "not-ready" }`, outside the usual error envelope.
+
 The API mounts its router at `/api`. It enables JSON request parsing and credentialed CORS; allowed origins are described in [Configuration](../getting-started/configuration#cors-and-environment-mode).
 
 Cluster endpoints require a Better Auth session cookie and a currently approved account. Health checks remain public. Missing or expired sessions return `401`; revoked or unapproved accounts return `403`. Cluster responses use `Cache-Control: no-store`.
@@ -27,60 +32,54 @@ Successful JSON operations below return `200`. Browser `POST`, `DELETE`,
 `PATCH`, and `PUT` requests must use the trusted origin. The browser sends
 credentials for HTTP requests and SSE.
 
-| Method and path                         | Input                                                         | Result / access                                                                                        |
-| --------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `POST /api/auth/register`               | `{ name, email, password }`                                   | Generic `{ message }`; creates an account awaiting approval without signing in.                        |
-| `POST /api/auth/login`                  | `{ email, password }`                                         | Approved account: `{ user }` and session cookies, or a TOTP challenge as described below.              |
-| `GET /api/auth/session`                 | Session cookie                                                | `{ user }` for a currently approved account.                                                           |
-| `POST /api/auth/logout`                 | Session cookie                                                | Invalidates the session, clears cookies, returns `{ message: "Logged out" }`.                          |
-| `GET /api/auth/sign-in/github`          | Optional `callbackURL` query, defaulting to the frontend root | Redirects to GitHub and sets OAuth cookies.                                                            |
-| `GET /api/auth/callback/github`         | Provider callback query and OAuth cookies                     | Delegates to Better Auth and forwards its redirect/cookies. New users still require approval.          |
-| `GET /api/auth/pending-users`           | Approved admin session                                        | `{ users: [{ id, name, email, createdAt, approvalToken }] }`, ordered by creation time then ID.        |
-| `GET /api/auth/users`                   | Approved admin session                                        | `{ users: [{ id, name, email, role, approved, approvalToken, createdAt }] }`, ordered by name then ID. |
-| `POST /api/auth/confirm/:id`            | Single-use approval token in `:id`; approved admin session    | Approves the account, clears its token, and returns `{ message }`. This parameter is not a user ID.    |
-| `DELETE /api/auth/users/:id`            | User ID; approved admin session                               | `{ message: "User deleted" }`; self-deletion is rejected with `403`, missing users with `404`.         |
-| `POST /api/auth/two-factor/enable`      | `{ password, method?: "totp" }`; session cookie               | `{ totpURI, backupCodes }` for authenticator setup. Method defaults to `totp`.                         |
-| `POST /api/auth/two-factor/verify-totp` | `{ code, trustDevice? }`; session or challenge cookie         | Verifies setup or completes challenged login; returns `{ user }` and forwards cookies.                 |
-| `POST /api/auth/two-factor/disable`     | `{ password }`; session cookie                                | `{ status: boolean }` and forwarded cookies.                                                           |
+| Method and path                       | Input                                                         | Result / access                                                                                                       |
+| ------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/auth/session`               | Session cookie                                                | `{ user }` for a currently approved account.                                                                          |
+| `POST /api/auth/logout`               | Session cookie                                                | Invalidates the session, clears cookies, returns `{ message: "Logged out" }`.                                         |
+| `GET /api/auth/sign-in/github`        | Optional `callbackURL` query, defaulting to the frontend root | Redirects to GitHub and sets OAuth cookies.                                                                           |
+| `GET /api/auth/callback/github`       | Provider callback query and OAuth cookies                     | Delegates to Better Auth and forwards its redirect/cookies. New users still require approval.                         |
+| `GET /api/admin/users?status=pending` | Approved admin session                                        | `{ users: [{ id, name, email, role, approved, createdAt }] }`, filtered to pending accounts; ordered by name then ID. |
+| `GET /api/admin/users`                | Approved admin session                                        | `{ users: [{ id, name, email, role, approved, createdAt }] }`, ordered by name then ID.                               |
+| `POST /api/admin/users/:id/approve`   | User ID; approved admin session                               | Atomically approves a pending account and returns `{ message }`; missing or already-approved accounts return `404`.   |
+| `DELETE /api/admin/users/:id`         | User ID; approved admin session                               | `{ message: "User deleted" }`; self-deletion is rejected with `403`, missing users with `404`.                        |
 
-The public `user` shape is `{ id, name, email, emailVerified, image, role,
-twoFactorEnabled }`; role is `user` or `admin`. Approval tokens appear only in
-administrator listings and must not be exposed to ordinary viewers.
+The public `user` shape is `{ id, name, email, emailVerified, image, role }`; role
+is `user` or `admin`. Administration uses a separate feature and shared admin types;
+listings contain no approval tokens. `status=pending` is the only supported filter;
+omitting it returns all accounts; any other `status` value returns
+`422 VALIDATION_ERROR`. User IDs are opaque text without whitespace or control
+bytes (1–4096 characters), including Better Auth IDs and seeded UUIDs. Non-admin
+approved users receive `403 FORBIDDEN`.
 
-The Express auth limiter allows 10 requests per IP per 60 seconds across login,
-registration, approval, and all three two-factor POST routes. Session reads,
-logout, GitHub redirects/callbacks, user listings, and user deletion are registered
-before this limiter. Cluster routes have no separate rate limiter.
+Every protected request resolves one server-side session with the cookie cache
+bypassed and reads current database approval/role. Authentication sets a trusted
+`res.locals.actor = { id, role }`; admin middleware requires `role=admin` before
+validation or business operations. Services accept trusted identity as needed,
+not HTTP headers. `/auth/session` returns that same resolved public session.
 
-### TOTP challenge and setup
+The approval route has an explicit limiter of 10 requests per IP per 60 seconds,
+including failed authentication attempts. Session reads, logout, GitHub
+redirects/callbacks, user listings, and user deletion have no approval limiter.
+Auth and admin routers reject explicit untrusted origins and cross-site writes
+without Origin, and set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+Non-browser clients can continue to omit Origin. Cluster routes have no separate
+rate limiter.
 
-For a password login requiring TOTP, `/login` returns:
-
-```json
-{ "twoFactorRedirect": true, "twoFactorMethods": ["totp"] }
-```
-
-This response sets a challenge cookie instead of completing sign-in. Preserve
-cookies and submit the authenticator code to `/two-factor/verify-totp`.
-`code` must be a six-character string; `trustDevice` is an optional boolean.
-The same verification endpoint confirms enrollment after `/two-factor/enable`.
-The web flow lives at `/settings/security` and supports QR/manual-key setup,
-backup-code display, verification, and password-confirmed disablement.
-
-Only TOTP is exposed. There is no email/SMS OTP or backup-code verification
-route, even though setup returns backup codes. Settings require a current
-password; the app has no password-creation flow for GitHub-only accounts.
+The old `/api/auth/users`, `/api/auth/pending-users`, and
+`/api/auth/confirm/:token` administration endpoints are removed (404), without
+compatibility aliases. Bundled web clients use `/api/admin` and approve by user
+ID. Deploy web and API together; see the
+[migration ordering exception](../operations/deployment#approval-column-removal)
+for the schema cleanup.
 
 ### Approval and deletion behavior
 
-Both email/password registration and new GitHub accounts require administrator
-approval before session creation. Explicit non-redirect OAuth callback failures
+New GitHub accounts require administrator approval before session creation. Explicit non-redirect OAuth callback failures
 are sent to `/login?error=github_access_denied` for a 403, or
 `/login?error=github_sign_in_failed` for other statuses; Better Auth redirects
 are forwarded as provided.
 
-Deletion cascades to sessions, linked accounts, two-factor records, and Hive
-identity. A position referencing that Hive identity prevents deletion through
+Deletion cascades to sessions, linked accounts, and Hive identity. A position referencing that Hive identity prevents deletion through
 its restrictive foreign key. The API currently surfaces that database failure
 as `500 INTERNAL_SERVER_ERROR`; it does not release seats automatically.
 
@@ -88,17 +87,9 @@ Existing SSE connections revalidate access every 20 seconds and close if
 validation fails. The client checks its session after stream failures and stops
 retrying on `401`/`403`.
 
-For the protected curl examples below, first save an approved account's session:
-
-```bash
-curl -c cookies.txt -H 'Content-Type: application/json' \
-  -d '{"email":"demo-admin@example.test","password":"Demo-password-123!"}' \
-  http://localhost:5001/api/auth/login
-```
-
-These credentials are created by the local demo seed. If the account has TOTP
-enabled, complete `/api/auth/two-factor/verify-totp` with the challenge cookies
-before using protected endpoints.
+The protected curl examples below need a session cookie. Sign in with GitHub in a
+browser and copy the `better-auth.session_token` cookie into `cookies.txt`. The
+demo seed accounts cannot sign in.
 
 ## Error envelope
 
@@ -123,7 +114,7 @@ type ApiErrorResponse = {
 };
 ```
 
-Auth and cluster routes can return `401 UNAUTHORIZED` or `403 FORBIDDEN`. Invalid/consumed approval tokens return `404 NOT_FOUND`; auth errors can also include `409 CONFLICT`. The auth rate limiter returns `429 TOO_MANY_REQUESTS`.
+Auth and cluster routes can return `401 UNAUTHORIZED` or `403 FORBIDDEN`. Missing/already-approved user IDs return `404 NOT_FOUND`; auth errors can also include `409 CONFLICT`. The approval rate limiter returns `429 TOO_MANY_REQUESTS`.
 
 Example validation error:
 
@@ -150,10 +141,10 @@ Common error-middleware responses:
 | Malformed JSON request body                           |         400 | `BAD_REQUEST`           |
 | Missing or expired session                            |         401 | `UNAUTHORIZED`          |
 | Unapproved account or insufficient privileges         |         403 | `FORBIDDEN`             |
-| Invalid or consumed approval token                    |         404 | `NOT_FOUND`             |
+| Missing or already-approved user ID                   |         404 | `NOT_FOUND`             |
 | Auth conflict                                         |         409 | `CONFLICT`              |
-| Auth rate limit exceeded                              |         429 | `TOO_MANY_REQUESTS`     |
-| Path parameter fails Zod validation                   |         422 | `VALIDATION_ERROR`      |
+| Approval rate limit exceeded                          |         429 | `TOO_MANY_REQUESTS`     |
+| Path or query parameter fails Zod validation          |         422 | `VALIDATION_ERROR`      |
 | Cluster number has no matching cluster in the config  |         404 | `CLUSTER_NOT_FOUND`     |
 | Unexpected server error (e.g. occupancy source fails) |         500 | `INTERNAL_SERVER_ERROR` |
 
@@ -165,7 +156,8 @@ Unknown routes are an exception to this envelope: there is no catch-all JSON not
 
 ## Request validation
 
-Path parameters are validated with the shared `validateRequest` Zod middleware, which replaces `req.params` with the parsed value on success or forwards a `ZodError` to the error middleware (surfaced as `422 VALIDATION_ERROR`) on failure. All `:clusterNumber` routes below use it with:
+Path and query parameters are validated once by the shared `handler` wrapper
+(admin routes use `authenticatedHandler`, which also supplies the checked actor). It passes Zod's parsed output to a typed controller context without mutating the HTTP request. Express 5 forwards validation and controller errors to the error middleware (validation failures surface as `422 VALIDATION_ERROR`). All `:clusterNumber` routes below use:
 
 ```ts
 z.object({ clusterNumber: z.coerce.number().int().positive() });
@@ -175,32 +167,15 @@ A non-numeric, non-integer, or non-positive `clusterNumber` (e.g. `abc`, `1.5`, 
 
 ## `GET /api/health`
 
-Checks PostgreSQL with `SELECT 1` and a two-second query timeout. It does not
-verify migrations, authentication configuration, or occupancy freshness.
-Use `/api/health/ready` for the additional checks described below.
-
-### Request
-
-The endpoint has no parameters, request body, or authentication requirement.
+Process-only liveness. Returns `200 OK` with `{ "status": "ok" }` whenever the
+HTTP process can respond, including during draining. It performs no database,
+schema, auth, layout, or remote configuration checks. Both health endpoints use
+`Cache-Control: no-store` and require no authentication, parameters, or body.
+Use readiness to decide whether to send application traffic.
 
 ```bash
 curl http://localhost:5001/api/health
 ```
-
-### Success response
-
-Status: `200 OK`
-
-```json
-{
-  "status": "ok",
-  "db": "ok"
-}
-```
-
-If the database is unavailable or the check times out, the endpoint returns
-`503` with `{ "status": "degraded", "db": "unreachable" }`, outside the normal
-error envelope.
 
 ## `GET /api/health/ready`
 
@@ -210,22 +185,27 @@ Public application readiness check with no parameters or request body.
 curl http://localhost:5001/api/health/ready
 ```
 
-| Result                                                      | HTTP status | Body                        |
-| ----------------------------------------------------------- | ----------- | --------------------------- |
-| Checks pass                                                 | 200         | `{ "status": "ready" }`     |
-| Invalid configuration, failed schema/auth check, or timeout | 503         | `{ "status": "not-ready" }` |
+| Result                                                                          | HTTP status | Body                        |
+| ------------------------------------------------------------------------------- | ----------- | --------------------------- |
+| Checks pass                                                                     | 200         | `{ "status": "ready" }`     |
+| DB unavailable, invalid URL settings, failed schema check, timeout, or draining | 503         | `{ "status": "not-ready" }` |
 
-The check validates the required auth environment variables and requires
+Required auth environment variables are validated once at startup, and Better Auth
+is created before the API listens. The readiness check requires
 `WEB_ORIGIN` to be an exact origin (no path or trailing slash). In production,
 both `WEB_ORIGIN` and `BETTER_AUTH_URL` must use HTTPS. It selects declared columns
 with `LIMIT 0` from `user`, `session`, `account`, `verification`, `cluster`,
-`row`, `position`, and `user_hive_info`, then imports the Better Auth configuration.
-The database/auth phase has a three-second timeout. Failures use the body above,
+`row`, `position`, and `user_hive_info`.
+It first checks database reachability (`SELECT 1`, two-second deadline), then
+checks configuration and schema (three-second deadline). Overlapping probes share
+work; cancelled probes destroy their dedicated PostgreSQL connection and never
+borrow the application pool. Readiness stays false during shutdown, including if
+a previously started check succeeds. Failures use the body above,
 outside the normal error envelope.
 
 This is a partial readiness check: it does not query `two_factor`, inspect
 migration history, validate the layout, check occupancy freshness, or exercise
-GitHub/TOTP sign-in. It does not apply migrations. The API Docker health check
+GitHub sign-in. It does not apply migrations. The API Docker health check
 still targets `/api/health`; deployment workflows do not call either endpoint.
 
 ## `GET /api/clusters`
@@ -465,17 +445,22 @@ A [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-s
 
 ### Load sequence
 
-Fetch `/layout` and `/occupancy` to construct the map. Open SSE only after a
-successful occupancy snapshot; the web client loads layout independently and
-may open SSE before layout finishes. The stream diffs a process-local shared
-snapshot and does not replay full state or per-client history. Successful
-occupancy requests also replace that shared baseline, so this is not a
-per-client guarantee of every change since connection time.
+Fetch `/layout` and `/occupancy` to construct the map. The web client opens
+SSE after a successful occupancy response so loading and error states stay
+with that request; it loads layout independently and may open SSE before
+layout finishes.
+
+Every new connection, including a reconnect, first receives a full
+`occupancy-snapshot`, then `occupancy-delta` events relative to it. The
+poller owns its per-cluster baseline: `/occupancy` is read-only and never
+changes what the stream diffs against, and a new subscriber never resets the
+baseline of existing ones. The baseline is dropped when the last subscriber
+for a cluster disconnects.
 
 ```
 GET /api/clusters/:clusterNumber/layout    → render the grid
 GET /api/clusters/:clusterNumber/occupancy → mark initially occupied seats
-GET /api/clusters/:clusterNumber/events    → open stream; receive deltas
+GET /api/clusters/:clusterNumber/events    → receive a snapshot, then deltas
 ```
 
 ### Request
@@ -502,6 +487,9 @@ All events are named so the client can use `addEventListener` rather than `onmes
 const source = new EventSource("/api/clusters/1/events", {
   withCredentials: true,
 });
+source.addEventListener("occupancy-snapshot", (e) => {
+  /* ... */
+});
 source.addEventListener("occupancy-delta", (e) => {
   /* ... */
 });
@@ -510,11 +498,34 @@ source.addEventListener("error", (e) => {
 });
 ```
 
+#### `occupancy-snapshot`
+
+The full current occupancy, in the same shape as the `/occupancy` response.
+Replace local occupancy with it. Sent:
+
+- first on every connection: immediately when the cluster's poller already
+  has a baseline, otherwise as soon as a poll started for the connection
+  completes;
+- to every connection on the first successful poll after a `DB_UNAVAILABLE`
+  error, even if nothing changed, so clients can clear stale state.
+
+```
+event: occupancy-snapshot
+data: {"occupied":[{"row":1,"place":2,"peer":{"intraName":"jdoe","displayName":"John Doe","photo":null}}],"lastUpdated":"2026-08-27T10:00:00.000Z"}
+
+```
+
+`lastUpdated` is the time of the poll that produced the baseline. Cached
+snapshots reflect the last successful poll. Their age can exceed 30 seconds
+because polling includes query time; the interval is not a maximum freshness
+guarantee. Any change detected by a later poll arrives as a delta.
+
 #### `occupancy-delta`
 
 Sent when occupancy changed since the last poll. Not sent when nothing changed.
+A delta is never sent to a connection before its snapshot.
 
-The stream carries incremental changes with explicit `occupied` and `freed` arrays. It does not include event IDs, timestamps, full snapshots, or replay history.
+The stream carries incremental changes with explicit `occupied` and `freed` arrays, relative to the last snapshot plus the deltas since. It does not include event IDs or replay history.
 
 ```
 event: occupancy-delta
@@ -539,7 +550,9 @@ data: {"code":"DB_UNAVAILABLE","message":"Occupancy data temporarily unavailable
 
 ```
 
-On repeated `DB_UNAVAILABLE` events: keep the last successful occupancy rendered and mark it stale, showing the last successful update time. Do not clear occupancy and do not treat missing data as free. The frontend retries an occupancy snapshot after 30 seconds so a successful read can clear stale state even when recovery produces no changes. A successful delta also clears stale state.
+On repeated `DB_UNAVAILABLE` events: keep the last successful occupancy rendered and mark it stale, showing the last successful update time. Do not clear occupancy and do not treat missing data as free. The server sends an `occupancy-snapshot` once the database recovers, which clears stale state even when recovery produces no changes.
+
+A connection opened while the database is unavailable receives `error` events instead of a snapshot until a poll succeeds.
 
 #### Keepalive comments
 
@@ -552,13 +565,11 @@ A comment line is sent every 20 seconds after a successful session recheck to pr
 
 ### Reconnect
 
-`EventSource` reconnects automatically after a disconnect, but the server keeps no event history, so the client may have missed changes during the gap. The required reconnect sequence is:
+The server keeps no event history, so a client may miss changes while disconnected. The `occupancy-snapshot` that starts every connection repairs that state, so no `/occupancy` request is needed before reconnecting. The current client replaces browser automatic reconnect with this sequence:
 
-1. On a native transport error, close EventSource and check `/auth/session`. Stop retries on `401` or `403`.
-2. Wait 30 seconds, then **re-fetch `/occupancy`**. Repeat if that snapshot fails.
-3. Open a new credentialed EventSource only after a successful snapshot.
-
-The current client replaces browser automatic reconnect with this sequence. A transport error alone does not immediately mark data stale; a failed snapshot refresh does.
+1. On a native transport error, close EventSource, mark occupancy stale and check `/auth/session`. Stop retries on `401` or `403`.
+2. Wait 30 seconds, then open a new credentialed EventSource. Repeat if it fails again.
+3. Replace occupancy with the new connection's snapshot, which clears stale state.
 
 The `Last-Event-ID` header sent by `EventSource` on reconnect is ignored — no event IDs are assigned.
 

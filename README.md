@@ -23,12 +23,8 @@ phone, without walking between rooms.
 - **Peer details.** Click, tap, or use the keyboard on an occupied seat to see the
   peer's login, display name, and avatar. Hover alone is never required, and
   email addresses are never exposed on the map.
-- **Accounts with administrator approval.** Users sign up with email and password
-  or GitHub OAuth. An administrator must approve new accounts before they can see
-  the map.
-- **Two-factor authentication.** TOTP setup with a QR code or setup key, backup
-  codes shown at setup, a login challenge with a "trust this device" option, and
-  password-confirmed disabling.
+- **Accounts with administrator approval.** Users sign in with GitHub OAuth. An
+  administrator must approve new accounts before they can see the map.
 - **Admin console.** Administrators list users, approve pending accounts, and
   delete accounts at `/admin/users`.
 - **Responsive, themed UI.** A mobile layout, dark mode, and a component library
@@ -39,19 +35,19 @@ phone, without walking between rooms.
   take and free seats, so real-time updates can be shown during evaluation.
 - **Documentation site.** A Docusaurus site covering architecture, the API,
   configuration, deployment, and operations.
-- **CI/CD.** GitHub Actions runs checks on every pull request, publishes images to
+- **CI/CD.** GitHub Actions runs checks on pull requests to `main` and `staging`, publishes images to
   GHCR, and deploys to staging and production through Coolify. Runtime secrets
   come from Infisical.
 
 ## Team Information
 
-| Member                 | Role(s)                                         | Responsibilities                                                                                                                                                                                                    |
-| ---------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Artem Kuchmambetov** | Tech Lead / Architect, Full-stack Developer, PO | Defines the architecture and tech stack. Reviews critical changes. Owns the monorepo setup, CI/CD, deployment, and documentation site. Built the admin, 2FA and OAuth UI flows, the legal pages, and the simulator. |
-| **Maxim Kleverov**     | Frontend Developer, PM                          | Builds the cluster map UI: rows, seats, popups, colour system, theming, dark mode, and the mobile layout. Integrates the frontend with the API.                                                                     |
-| **Vitalii Lundaev**    | Backend Developer, PO                           | Builds the Express API: cluster endpoints, the SSE polling pool, authentication (Better Auth, GitHub OAuth, TOTP 2FA), and the API unit and integration tests. Wrote the API and DB contracts.                      |
-| **Valentine Moroka**   | Backend / Database Developer                    | Sets up PostgreSQL and Drizzle. Designed the initial schema and migrations.                                                                                                                                         |
-| **Ping Yu**            | DevSecOps / PO                                  | Designed the CI/CD architecture. Participated in the build of docker and security layer. Owns the project README.                                                                                                   |
+| Member                 | Role(s)                                         | Responsibilities                                                                                                                                                                                                                    |
+| ---------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Artem Kuchmambetov** | Tech Lead / Architect, Full-stack Developer, PO | Defines the architecture and tech stack. Reviews critical changes. Owns the monorepo setup, CI/CD, deployment, and documentation site. Built the admin, 2FA (since removed) and OAuth UI flows, the legal pages, and the simulator. |
+| **Maxim Kleverov**     | Frontend Developer, PM                          | Builds the cluster map UI: rows, seats, popups, colour system, theming, dark mode, and the mobile layout. Integrates the frontend with the API.                                                                                     |
+| **Vitalii Lundaev**    | Backend Developer, PO                           | Builds the Express API: cluster endpoints, the SSE polling pool, authentication (Better Auth, GitHub OAuth, TOTP 2FA since removed), and the API unit and integration tests. Wrote the API and DB contracts.                        |
+| **Valentine Moroka**   | Backend / Database Developer                    | Sets up PostgreSQL and Drizzle. Designed the initial schema and migrations.                                                                                                                                                         |
+| **Ping Yu**            | DevSecOps / PO                                  | Designed the CI/CD architecture. Participated in the build of docker and security layer. Owns the project README.                                                                                                                   |
 
 ## Project Management
 
@@ -76,13 +72,13 @@ phone, without walking between rooms.
 
 ### Prerequisites
 
-| Tool                    | Version                                                   |
-| ----------------------- | --------------------------------------------------------- |
-| Node.js                 | 24 (the version used in the Dockerfiles and CI)           |
-| pnpm                    | 11.5.2 (pinned in the root `package.json`)                |
-| Docker + Docker Compose | Any recent version (runs the database or whole dev stack) |
-| OpenSSL                 | Used to generate the auth secret                          |
-| GitHub OAuth App        | Optional; only needed to test GitHub sign-in              |
+| Tool                    | Version                                         |
+| ----------------------- | ----------------------------------------------- |
+| Node.js                 | 24 (the version used in the Dockerfiles and CI) |
+| pnpm                    | 11.5.2 (pinned in the root `package.json`)      |
+| Docker + Docker Compose | Any recent version (runs the local PostgreSQL)  |
+| OpenSSL                 | Used to generate the auth secret                |
+| GitHub OAuth App        | Optional; only needed to test GitHub sign-in    |
 
 ### 1. Install and configure
 
@@ -109,45 +105,11 @@ GITHUB_CLIENT_ID=<your-client-id-or-any-non-empty-dummy>
 GITHUB_CLIENT_SECRET=<your-client-secret-or-any-non-empty-dummy>
 ```
 
-`GITHUB_*` values are required even for password-only login. Any non-empty value
-works locally. For real GitHub sign-in, set the OAuth App callback to
+`GITHUB_*` values are required for the API to start. Any non-empty value works
+locally. For real GitHub sign-in, set the OAuth App callback to
 `http://localhost:5001/api/auth/callback/github`. Never commit `.env`. See
 [Environment Variables](apps/docs/docs/reference/environment-variables.mdx) for
 the full list.
-
-### Run everything with Docker (alternative to host pnpm)
-
-```bash
-docker compose -f docker-compose.dev.yml up --build
-```
-
-This starts PostgreSQL, the migration/admin worker, API, Vite web app, and
-Docusaurus without Infisical. Only Docker Compose is required; `.env` is optional.
-Compose supplies development auth settings and dummy GitHub credentials when
-values are missing or empty. Real GitHub sign-in requires your OAuth credentials.
-The worker must finish successfully before the API starts.
-
-Open the web app at http://localhost:5173, API at http://localhost:5001, and docs
-at http://localhost:3000. Application source is mounted for automatic reloads.
-Re-run with `--build` after changing dependencies, shared packages, or unmounted
-configuration. Compose reads `.env` for overrides; restart with `up -d` after
-changing it. Inside containers the database address is always `db:5432`.
-
-To add demo accounts and occupancy, run in another terminal:
-
-```bash
-docker compose -f docker-compose.dev.yml exec api pnpm db:seed
-# Optional, after seeding:
-docker compose -f docker-compose.dev.yml --profile simulator up -d simulator
-```
-
-The demo administrator is `demo-admin@example.test`, password
-`Demo-password-123!`. Alternatively, set both `ADMIN_EMAIL` and `ADMIN_PASSWORD`
-in `.env` before startup to create an administrator without demo data.
-
-Stop with `docker compose -f docker-compose.dev.yml --profile simulator down`;
-database data is preserved. The equivalent shortcuts are `pnpm dev:docker` and
-`pnpm dev:docker:down`. For host-based development, continue below.
 
 ### 2. Prepare the database
 
@@ -159,16 +121,16 @@ pnpm db:seed                       # optional demo data (refuses NODE_ENV=produc
 ```
 
 The demo seed fills cluster 1 partly, leaves cluster 2 empty, and fills cluster 3
-completely. It creates these accounts, all with the password `Demo-password-123!`:
+completely. It creates these accounts, none of which can sign in:
 
-| Email                          | State                            |
-| ------------------------------ | -------------------------------- |
-| `demo-admin@example.test`      | Approved administrator           |
-| `demo-member-<n>@example.test` | Approved members                 |
-| `demo-pending@example.test`    | Pending approval; cannot sign in |
+| Email                          | State                               |
+| ------------------------------ | ----------------------------------- |
+| `demo-admin@example.test`      | Approved administrator (no sign-in) |
+| `demo-member-<n>@example.test` | Approved members (no sign-in)       |
+| `demo-pending@example.test`    | Pending approval; awaiting approval |
 
-To create only an administrator without demo data, set `ADMIN_EMAIL` and
-`ADMIN_PASSWORD` in `.env` and run `pnpm worker:dev`.
+To promote an existing account without demo data, set `ADMIN_EMAIL` in `.env` to
+an account that has already signed in with GitHub and run `pnpm worker:dev`.
 
 ### 3. Run
 
@@ -203,8 +165,9 @@ node --test scripts/deploy/*.test.mjs
 
 ### Deployment
 
-Each app (`api`, `web`, `docs`, `worker`, `simulator`) has its own Dockerfile in
-its app directory. Build each one with the repository root as the build context.
+Each app (`api`, `web`, `docs`, `worker`, `simulator`) has its own Dockerfile at
+`deploy/<app>/Dockerfile`. Build each one with the repository root as the build
+context, for example `docker build -f deploy/api/Dockerfile .`.
 Pushes to `staging` and `main` build the changed images, publish them to GHCR,
 and trigger a Coolify webhook. API, worker, and simulator containers load their
 secrets from Infisical at startup. See
@@ -215,7 +178,7 @@ secrets from Infisical at startup. See
 | Layer         | Technologies                                                                                                |
 | ------------- | ----------------------------------------------------------------------------------------------------------- |
 | Frontend      | React, Vite, TypeScript, Tailwind CSS, Untitled UI components on React Aria (adapted to the Hive brand)     |
-| Backend       | Node.js, Express (REST + Server-Sent Events), TypeScript, Better Auth (sessions, GitHub OAuth, TOTP), Zod   |
+| Backend       | Node.js, Express (REST + Server-Sent Events), TypeScript, Better Auth (sessions, GitHub OAuth), Zod         |
 | Database      | PostgreSQL 17 with Drizzle ORM and Drizzle migrations                                                       |
 | Testing       | Vitest, Supertest, happy-dom, Node test runner                                                              |
 | Tooling       | pnpm workspaces (monorepo), Oxlint, Oxfmt                                                                   |
@@ -237,10 +200,11 @@ secrets from Infisical at startup. See
   holder, or occupied with both a holder and a taken time.
 - **Drizzle ORM.** Type-safe schemas shared across the monorepo, SQL-like
   queries, and generated migrations.
-- **Better Auth.** Secure password hashing, sessions, OAuth, and 2FA, without
-  writing cryptography ourselves.
-- **pnpm monorepo.** API and web share DTOs (`@repo/types`), the database layer
-  (`@repo/db`), and error types (`@repo/errors`).
+- **Better Auth.** Secure sessions and OAuth, without writing cryptography
+  ourselves.
+- **pnpm monorepo.** API and web share DTOs through `@repo/types` (auth, admin,
+  and cluster-map types). API, worker, and simulator use `@repo/db`; API
+  application errors use `@repo/errors`.
 
 ## Database Schema
 
@@ -262,7 +226,6 @@ erDiagram
         text image
         text role "user | admin"
         boolean approved
-        text approval_token UK
         boolean two_factor_enabled
         timestamp created_at
     }
@@ -278,7 +241,7 @@ erDiagram
         text id PK
         text account_id
         text provider_id
-        text password "hashed"
+        text password "unused"
         text user_id FK
     }
     verification {
@@ -317,57 +280,38 @@ erDiagram
     }
 ```
 
-- **Auth tables** (`user`, `session`, `account`, `verification`, `two_factor`) are
-  managed by Better Auth. Passwords are stored hashed in `account.password`.
+- **Auth tables** (`user`, `session`, `account`, `verification`) are managed by
+  Better Auth. `account.password`, `two_factor`, and `user.two_factor_enabled` are
+  no longer written; they remain until a migration removes them. Migration 0004
+  drops the obsolete `user.approval_token` column; approval is now by user ID.
 - **Hive tables** (`cluster`, `row`, `position`, `user_hive_info`) store occupancy.
   A check constraint keeps `occupied`, `holder_id`, and `taken_at` consistent.
-- **Deleting a user** cascades to their sessions, accounts, 2FA records, and Hive
-  identity. It is blocked while that identity still holds a seat.
+- **Deleting a user** cascades to their sessions, accounts, and Hive identity. It is blocked while that identity still holds a seat.
 - **The physical layout** (seat order, gaps, stagger) lives in
   `apps/api/src/config/clusters.json`, not in the database. The frontend combines
   the layout with occupancy by `(row, place)`.
 
 ## Features List
 
-| Feature                                | Description                                                                                    | Member(s)                  |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------- |
-| Cluster map UI                         | Cluster picker, staggered rows, seats and gaps, free-seat count, peer popup, and mobile layout | Maxim, Artem               |
-| Theme and design system                | Colour palette, typography, dark mode, and Untitled UI-based components                        | Maxim, Artem               |
-| Layout configuration and validation    | JSON layout with Zod validation; endpoint that detects config/DB mismatches                    | Vitalii, Artem             |
-| Cluster REST API                       | Cluster list, layout, occupancy, and config-validation endpoints                               | Vitalii, Artem             |
-| Real-time updates (SSE)                | Shared poller per cluster, change-only events, keepalive, session recheck, client recovery     | Vitalii, Artem             |
-| Email/password auth and admin approval | Registration, login, logout, approval tokens, auth rate limiting                               | Vitalii, Artem             |
-| GitHub OAuth                           | Sign-in via GitHub (new accounts still need approval)                                          | Vitalii (API), Artem (web) |
-| TOTP two-factor authentication         | Setup, login challenge, trusted device, disabling                                              | Vitalii (API), Artem (web) |
-| Admin user management                  | List, approve, and delete users                                                                | Artem                      |
-| Database schema and migrations         | PostgreSQL + Drizzle schemas and migrations                                                    | Valentine, Artem           |
-| Migration worker                       | One-shot migrations plus optional initial admin creation                                       | Artem                      |
-| Demo seed and occupancy simulator      | Static demo data and a live simulator for seat changes                                         | Artem                      |
-| Privacy Policy and Terms of Service    | Public legal pages linked from the footer                                                      | Artem                      |
-| Health and readiness checks            | `/api/health` and `/api/health/ready`                                                          | Artem, Vitalii             |
-| CI/CD and deployment                   | PR checks, change-based image builds, GHCR, Coolify, Infisical                                 | Artem, Ping                |
-| WAF                                    | Cloudflare Cloud-based WAF with OWASP Core Ruleset                                             | Artem, Ping                |
-| Documentation site                     | Docusaurus: architecture, API reference, operations                                            | Artem, Vitalii, Ping       |
-| Project README                         | Evaluation README: requirements coverage, team, modules, schema, instructions                  | Ping                       |
-
-## Modules
-
-Target modules and points (from
-[Transcendence requirements](apps/docs/docs/overview/transcendence-requirements.mdx)):
-
-| #   | Module (subject requirement)                                                                                        | Type  | Points | Member(s)                 | Details (our implementation)                                                                                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------- | ----- | -----: | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Web: Use a framework for both the frontend and backend                                                              | Major |      2 | All                       | React + Vite frontend (`apps/web`); Express backend (`apps/api`)                                                                                                                  |
-| 2   | Web: Implement real-time features using WebSockets or similar technology                                            | Major |      2 | Vitalii, Artem, Maxim     | Server-Sent Events: one shared poller per cluster pushes seat changes only; keepalive and session recheck; client recovers from disconnects via snapshot                          |
-| 3   | Cybersecurity: Implement WAF/ModSecurity (hardened) + HashiCorp Vault for secrets                                   | Major |      2 | Artem, Ping               | Cloudflare cloud WAF with OWASP Core Ruleset in place of ModSecurity; Infisical in place of Vault (encrypted secrets per service and environment, injected when containers start) |
-| 4   | Modules of choice: Major custom module                                                                              | Major |      2 | Artem, Ping               | Automated CI/CD: PR checks, change-based image builds, publishing to GHCR, Coolify deploys for staging and production, runtime secrets from Infisical                             |
-| 5   | Web: Use an ORM for the database                                                                                    | Minor |      1 | Valentine, Vitalii, Artem | Drizzle ORM with PostgreSQL 17; shared schemas in `@repo/db`, migrations applied by a one-shot worker                                                                             |
-| 6   | User Management: Implement remote authentication with OAuth 2.0                                                     | Minor |      1 | Vitalii, Artem            | GitHub OAuth through Better Auth; new GitHub accounts still need admin approval                                                                                                   |
-| 7   | User Management: Implement a complete 2FA system for the users                                                      | Minor |      1 | Vitalii, Artem            | TOTP: setup with QR code, backup codes shown, login challenge with trusted device, disable with password.                                                                         |
-| 8   | Web: Custom-made design system with reusable components, colour palette, typography, and icons (min. 10 components) | Minor |      1 | Maxim, Artem              | Untitled UI components on React Aria, adapted to the Hive brand; theme tokens, typography, dark mode. Untitled Ui + custom components. Count ≥ 10 components.                     |
-| 9   | Accessibility: Support for additional browsers (at least 2)                                                         | Minor |      1 | Maxim                     | Chrome, Firefox, Edge.                                                                                                                                                            |
-| 10  | Modules of choice: Minor custom module                                                                              | Minor |      1 | Artem, Vitalii            | Docusaurus documentation platform (architecture, API reference, operations), with its own Docker image and domain                                                                 |
-|     | **Total**                                                                                                           |       | **14** |                           |                                                                                                                                                                                   |
+| Feature                             | Description                                                                                    | Member(s)                  |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------- |
+| Cluster map UI                      | Cluster picker, staggered rows, seats and gaps, free-seat count, peer popup, and mobile layout | Maxim, Artem               |
+| Theme and design system             | Colour palette, typography, dark mode, and Untitled UI-based components                        | Maxim, Artem               |
+| Layout configuration and validation | JSON layout with Zod validation; endpoint that detects config/DB mismatches                    | Vitalii, Artem             |
+| Cluster REST API                    | Cluster list, layout, occupancy, and config-validation endpoints                               | Vitalii, Artem             |
+| Real-time updates (SSE)             | Shared poller per cluster, change-only events, keepalive, session recheck, client recovery     | Vitalii, Artem             |
+| Admin approval and logout           | Approval by user ID, current-role checks, logout, approval rate limiting                       | Vitalii, Artem             |
+| GitHub OAuth                        | Sign-in via GitHub (new accounts still need approval)                                          | Vitalii (API), Artem (web) |
+| Admin user management               | List, approve, and delete users                                                                | Artem                      |
+| Database schema and migrations      | PostgreSQL + Drizzle schemas and migrations                                                    | Valentine, Artem           |
+| Migration worker                    | One-shot migrations plus optional promotion of an existing account to admin                    | Artem                      |
+| Demo seed and occupancy simulator   | Static demo data and a live simulator for seat changes                                         | Artem                      |
+| Privacy Policy and Terms of Service | Public legal pages linked from the footer                                                      | Artem                      |
+| Health and readiness checks         | `/api/health` and `/api/health/ready`                                                          | Artem, Vitalii             |
+| CI/CD and deployment                | PR checks, change-based image builds, GHCR, Coolify, Infisical                                 | Artem, Ping                |
+| WAF                                 | Cloudflare Cloud-based WAF with OWASP Core Ruleset                                             | Artem, Ping                |
+| Documentation site                  | Docusaurus: architecture, API reference, operations                                            | Artem, Vitalii, Ping       |
+| Project README                      | Evaluation README: requirements coverage, team, modules, schema, instructions                  | Ping                       |
 
 ### How each module is implemented and why it was chosen
 
@@ -376,10 +320,11 @@ Target modules and points (from
    ecosystem support.
 2. **Real-time (SSE).** `GET /api/clusters/:n/events` streams `occupancy-delta`
    events (`occupied[]` / `freed[]`) from one shared poller per cluster in each API
-   process. The poller runs every 30 s. Keepalive comments and a session recheck
-   happen every 20 s. The client closes the stream on a disconnect, fetches a fresh
-   snapshot, and then reconnects. Seat occupancy is the core value of the product,
-   so it has to stay current without reloading the page.
+   process. Every connection starts with a full `occupancy-snapshot`, and the
+   poller runs every 30 s. Keepalive comments and a session recheck happen every
+   20 s. On a disconnect the client closes the stream and reconnects; the new
+   connection's snapshot repairs anything missed. Seat occupancy is the core
+   value of the product, so it has to stay current without reloading the page.
 3. **WAF + secrets management.**
    - **WAF:** Traffic passes through Cloudflare's cloud-based WAF, with the OWASP
      Core Ruleset enabled, before it reaches the Coolify reverse proxy. The API
@@ -404,18 +349,22 @@ Target modules and points (from
      tests). Building images only for those apps on self-hosted runners. Tagging
      images per environment. Triggering Coolify webhooks. Injecting secrets from
      Infisical at runtime instead of baking them into images.
-   - **Value:** Every push to `staging` or `main` is deployed automatically, and
-     every pull request runs the full test suite against a disposable PostgreSQL.
+   - **Value:** Pushes to `staging` or `main` build and deploy the changed apps
+     automatically, and pull requests to those branches run the full test suite
+     against a disposable PostgreSQL.
    - **Why Major:** It covers CI, image publishing, change detection,
      multi-environment deployment, and secret management.
-   - The deploy workflows trigers only after successfull CI and Image build process. Coolify uses provided Health funcs to track apps states.
+   - Deployment workflows build selected images and call Coolify after
+     successful image publication. They do not wait for CI; configure required
+     checks through repository protection. Health-based acceptance of a
+     deployment is configured in Coolify, outside this repository.
 5. **ORM.** Drizzle schemas in `packages/db/src/schema`, with generated
    migrations applied by the one-shot worker.
 6. **OAuth 2.0.** GitHub provider through Better Auth
    (`/api/auth/sign-in/github`, `/api/auth/callback/github`). New GitHub accounts
    still need administrator approval.
-7. **2FA.** TOTP through the Better Auth two-factor plugin, with the UI at
-   `/settings/security`.
+7. **2FA.** Removed. The TOTP flows depended on email/password sign-in, which
+   has been removed, so this module is not currently implemented.
 8. **Design system.** Untitled UI components adapted to the Hive brand, built on
    React Aria, with theme tokens and typography in `apps/web/src/styles`.
 9. **Additional browsers.** Tested in Chrome, Firefox, Edge.
@@ -434,8 +383,8 @@ Target modules and points (from
 ### Artem Kuchmambetov — Tech Lead / Architect
 
 - Set up the monorepo architecture, tooling, and shared packages.
-- Built the frontend auth flows (login and register screens, GitHub sign-in, 2FA
-  settings) and the admin user-management page.
+- Built the frontend auth flows (GitHub sign-in) and the admin user-management
+  page.
 - Contributed to the API (health and readiness checks, proxy trust) and to the
   database schema and migrations.
 - Built the migration worker, the demo seed, and the live occupancy simulator.
@@ -454,8 +403,8 @@ Target modules and points (from
 
 - Built the Express API: cluster endpoints, Zod validation, the error envelope,
   and the SSE polling pool.
-- Implemented authentication: Better Auth sessions, GitHub OAuth, opt-in TOTP
-  2FA, and the related environment validation.
+- Implemented authentication: Better Auth sessions, GitHub OAuth, and the related
+  environment validation.
 - Wrote the API unit and integration tests (Vitest + Supertest).
 - Wrote the original API and DB contracts, and parts of the docs.
 
@@ -474,7 +423,8 @@ Target modules and points (from
 
 ## Known Limitations
 
-- Backup-code recovery and email/SMS OTP are not available.
+- Email/password sign-in and two-factor authentication have been removed. Local
+  demo accounts cannot sign in.
 - There is no general profile page, and no Hive/42 OAuth yet.
 - Data is marked stale only after a failure, not after a set age.
 

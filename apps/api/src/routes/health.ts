@@ -1,96 +1,64 @@
 import { type Request, type Response, Router } from "express";
+import { type AppLogger, silentLogger } from "../logger.js";
+import type { Runtime } from "../lifecycle/runtime.js";
+import { createBoundedProbe } from "./probe.js";
 
-export const healthRouter: Router = Router();
+export function createDatabaseCheck(
+  execute: (signal: AbortSignal) => Promise<unknown>,
+  logger: AppLogger = silentLogger,
+  runtime?: Runtime,
+) {
+  return createBoundedProbe(
+    execute,
+    2000,
+    "database_probe_failed",
+    logger,
+    runtime,
+  );
+}
 
-const DB_PING_TIMEOUT_MS = 2000;
+export function healthHandler(_req: Request, res: Response): void {
+  res.json({ status: "ok" });
+}
 
-// Keep module loading inside the health check so import failures also degrade
-// health instead of crashing the process.
-export async function isDatabaseReachable(): Promise<boolean> {
-  const startedAt = Date.now();
-  let phase = "import";
-  try {
-    const { db } = await import("@repo/db");
-    phase = "query";
+export type HealthChecks = {
+  checkDb: () => Promise<boolean>;
+  checkReady: () => Promise<boolean>;
+  runtime?: Runtime;
+  logger?: AppLogger;
+};
 
-    let timeoutHandle: NodeJS.Timeout;
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timeoutHandle = setTimeout(
-        () => reject(new Error("Database ping timed out")),
-        DB_PING_TIMEOUT_MS,
-      );
-    });
-
+export function createHealthRouter({
+  checkDb,
+  checkReady,
+  runtime,
+  logger = silentLogger,
+}: HealthChecks): Router {
+  const healthRouter = Router();
+  healthRouter.use((_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
+  healthRouter.get("/", healthHandler);
+  healthRouter.get("/ready", async (_req, res) => {
+    let ready = false;
     try {
-      await Promise.race([db.execute("SELECT 1"), timeout]);
-      return true;
-    } finally {
-      clearTimeout(timeoutHandle!);
-    }
-  } catch (error) {
-    // Drizzle wraps driver failures in `cause`. Log only diagnostic fields,
-    // never the full error, query parameters, or connection configuration.
-    const errors: Array<{ name: string; message: string; code?: string }> = [];
-    let current: unknown = error;
-    for (let depth = 0; current instanceof Error && depth < 5; depth++) {
-      let message = current.message.replace(
-        /postgres(?:ql)?:\/\/[^\s]+/gi,
-        "[REDACTED_DATABASE_URL]",
-      );
-      const password = process.env.PG_PASSWORD;
-      if (password) {
-        message = message.split(password).join("[REDACTED]");
-        message = message
-          .split(encodeURIComponent(password))
-          .join("[REDACTED]");
-      }
-      const code = "code" in current ? current.code : undefined;
-      errors.push({
-        name: current.name,
-        message,
-        ...(typeof code === "string" ? { code } : {}),
+      ready =
+        !runtime?.draining &&
+        (await checkDb()) &&
+        !runtime?.draining &&
+        (await checkReady()) &&
+        !runtime?.draining;
+    } catch (diagnostic) {
+      logger.warn({
+        event: "readiness_probe_failed",
+        requestId: res.locals.requestId,
+        diagnostic,
       });
-      current = current.cause;
     }
-    console.error(
-      JSON.stringify({
-        timestamp: new Date().toISOString(),
-        event: "database_health_check_failed",
-        phase,
-        elapsedMs: Date.now() - startedAt,
-        timeoutMs: DB_PING_TIMEOUT_MS,
-        errors,
-      }),
-    );
-    return false;
-  }
+    res
+      .status(ready ? 200 : 503)
+      .json({ status: ready ? "ready" : "not-ready" });
+  });
+  return healthRouter;
 }
-
-// healthHandler is a factory, not a plain Express handler. Express calls
-// handlers with (req, res, next); if this were registered directly, `next`
-// would land in `checkDb`, await next() would return undefined (falsy), and
-// health would always respond 503 — silently, and only in production, since
-// unit tests call the returned handler directly. The factory keeps `checkDb`
-// out of the Express signature entirely so that bug can't happen.
-export function healthHandler(
-  checkDb: () => Promise<boolean>,
-): (req: Request, res: Response) => Promise<void> {
-  return async (_req, res) => {
-    const dbReachable = await checkDb();
-
-    if (!dbReachable) {
-      res.status(503).json({ status: "degraded", db: "unreachable" });
-      return;
-    }
-
-    res.json({ status: "ok", db: "ok" });
-  };
-}
-
-healthRouter.get("/", healthHandler(isDatabaseReachable));
-
-healthRouter.get("/ready", async (_req, res) => {
-  const { isApplicationReady } = await import("./readiness.js");
-  const ready = await isApplicationReady();
-  res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "not-ready" });
-});

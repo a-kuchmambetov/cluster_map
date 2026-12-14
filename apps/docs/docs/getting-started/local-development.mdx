@@ -5,63 +5,23 @@ sidebar_position: 1
 # Local Development
 
 The repository includes the cluster map, authentication, administrator approvals,
-PostgreSQL schemas, tests, and a Compose setup for the whole development stack.
+PostgreSQL schemas, tests, and a Compose setup for the local PostgreSQL database.
 
-## Run everything in Docker
+## Database
 
-Only Docker Compose is required for this workflow. From the repository root:
-
-```bash
-docker compose -f docker-compose.dev.yml up --build
-```
-
-This starts PostgreSQL, the one-shot migration/admin worker, API, Vite, and
-Docusaurus. The API waits for successful migrations, and Vite waits for API
-readiness. No Infisical installation, token, or account is needed. `.env` is
-optional: Compose supplies local development defaults, including an auth secret
-and dummy GitHub credentials for password login. Supply real GitHub credentials
-to test OAuth.
-
-| Service | URL                   |
-| ------- | --------------------- |
-| Web     | http://localhost:5173 |
-| API     | http://localhost:5001 |
-| Docs    | http://localhost:3000 |
-
-Compose reads the root `.env` for overrides. Application containers always use
-`db:5432`, regardless of `PG_HOST` and the published `PG_PORT`. `API_PORT` changes
-the host API port; unset `BETTER_AUTH_URL` and `VITE_API_URL` follow it by default.
-If those URLs are explicitly set in `.env`, update them to match. Published ports
-bind to localhost. The built-in credentials and secret are for local development.
-
-API, web, docs, and simulator source mounts support automatic reloads. Dependencies
-and compiled shared packages stay inside the image. After changing a package
-manifest, lockfile, shared package, or unmounted configuration, run `up --build`
-again. After changing `.env`, run `up -d` to recreate affected containers. After
-adding migrations, run `docker compose -f docker-compose.dev.yml run --rm worker`.
-
-In another terminal, create optional demo data and start the optional simulator:
+`pnpm db:up` starts PostgreSQL 17 via `docker-compose.dev.yml` and waits until
+it is healthy. It reads `PG_USER`, `PG_PASSWORD`, `PG_DB`, and `PG_PORT` from
+the root `.env`, falling back to `app`/`app`/`app` on `127.0.0.1:5432`.
 
 ```bash
-docker compose -f docker-compose.dev.yml exec api pnpm db:seed
-docker compose -f docker-compose.dev.yml --profile simulator up -d simulator
+pnpm db:up
 ```
 
-The seed creates `demo-admin@example.test` with password `Demo-password-123!`,
-approved members, and a pending account. To bootstrap only an administrator, set
-both `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` before startup. The simulator
-profile enables simulation by default; an explicit `SIMULATOR_ENABLED=false`
-override keeps it disabled. Seed the database before starting it.
+Then apply migrations and, optionally, seed demo data as described in
+[Prepare the database](#prepare-the-database).
 
-```bash
-docker compose -f docker-compose.dev.yml logs -f api worker
-docker compose -f docker-compose.dev.yml --profile simulator down
-```
-
-Stopping preserves the PostgreSQL volume. Add `--volumes` to the stop command only
-when you want to delete the local database. `pnpm dev:docker` and
-`pnpm dev:docker:down` are shortcuts for starting and stopping this stack.
-`pnpm db:up` still starts just PostgreSQL for the host-based workflow below.
+Stop the database with `pnpm db:down`. Data persists in the `postgres_data`
+volume; run `docker compose -f docker-compose.dev.yml down -v` to wipe it.
 
 ## Prerequisites
 
@@ -83,9 +43,10 @@ Put the generated value in `BETTER_AUTH_SECRET`. Keep `API_PORT=5001`,
 `BETTER_AUTH_URL=http://localhost:5001`, and `WEB_ORIGIN=http://localhost:5173`.
 Set `VITE_API_URL=http://localhost:5001`; Vite has no API proxy.
 
-Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` as well: API auth initialization
-requires both even for password login and seeding. For local password-only
-work, non-empty dummy values are sufficient. To exercise GitHub sign-in, use
+Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` as well: API startup validates
+and initializes auth with both. For local work without GitHub, non-empty dummy
+values are sufficient. Seeding does not initialize auth; it needs only the
+database configuration and the built `@repo/db` and `@repo/errors` packages. To exercise GitHub sign-in, use
 real OAuth App credentials and callback
 `http://localhost:5001/api/auth/callback/github`. See [Configuration](./configuration).
 
@@ -95,7 +56,7 @@ real OAuth App credentials and callback
 pnpm db:up
 ```
 
-Wait for the DB to become healthy (`docker compose -f docker-compose.dev.yml ps db`), then run:
+`pnpm db:up` waits for PostgreSQL to become healthy, then run:
 
 ```bash
 pnpm --filter @repo/api... build
@@ -104,22 +65,24 @@ pnpm db:seed
 ```
 
 The filtered build makes the API and its shared `dist/` packages available.
-Migrations create auth and Hive tables, including TOTP storage. Use `pnpm build`
+Migrations create auth and Hive tables. Use `pnpm build`
 when you also need the web and worker builds. The optional seed writes demo
 accounts and occupancy to the configured database; use a local/demo database.
 It refuses to run with `NODE_ENV=production` and is not a live simulation agent.
 
-On a fresh seed, sign in with `demo-admin@example.test` or
-`demo-member-1@example.test` and password `Demo-password-123!`. The administrator
-can approve `demo-pending@example.test` from `/admin/users`. Existing demo accounts
-retain their passwords and approval/role state when seeding again. Existing
+Demo accounts cannot sign in, so the seed is only useful for viewing occupancy
+data through a session created outside this flow. The administrator role can
+approve `demo-pending@example.test` from `/admin/users` once an administrator
+signs in with GitHub. Existing demo accounts retain their approval and role state
+when seeding again. Existing
 positions are also preserved; rerunning the seed does not reset occupancy.
 
-For an initial administrator without demo fixtures, set `ADMIN_EMAIL` and
-`ADMIN_PASSWORD` in `.env`, then run `pnpm worker:dev`. This one-shot worker
-migrates first and creates an approved admin if the email does not exist.
-An existing approved admin is preserved; any other existing account causes
-bootstrap to fail. Omit both credentials for migrations only.
+For an initial administrator without demo fixtures, sign in with GitHub, set
+`ADMIN_EMAIL` in `.env` to that account's email, then run `pnpm worker:dev`. This
+one-shot worker migrates first and promotes the account to an approved admin. An
+account that is already an approved admin is left unchanged. If no account has
+that email yet, the worker logs a message and does nothing. Omit `ADMIN_EMAIL`
+for migrations only.
 
 ## Start web and API
 
@@ -127,31 +90,30 @@ bootstrap to fail. Omit both credentials for migrations only.
 pnpm dev
 ```
 
-| Service | URL with the walkthrough configuration | Behavior                                                 |
-| ------- | -------------------------------------- | -------------------------------------------------------- |
-| Web     | `http://localhost:5173`                | Login, registration, protected map, and admin approvals. |
-| API     | `http://localhost:5001`                | Health, auth, cluster HTTP endpoints, and SSE.           |
+| Service | URL with the walkthrough configuration | Behavior                                                  |
+| ------- | -------------------------------------- | --------------------------------------------------------- |
+| Web     | `http://localhost:5173`                | GitHub sign-in, protected map, and admin user management. |
+| API     | `http://localhost:5001`                | Health, auth, admin, cluster HTTP endpoints, and SSE.     |
 
 The frontend calls `VITE_API_URL` directly. If Vite chooses another port, update
 `WEB_ORIGIN` and restart the API. `pnpm dev` also runs the worker once, applying
-migrations and optional admin bootstrap; it is not an occupancy simulator.
+migrations and optional admin promotion; it is not an occupancy simulator.
 
 ```bash
 curl http://localhost:5001/api/health
 curl http://localhost:5001/api/health/ready
 ```
 
-A reachable database returns `200` with `{ "status": "ok", "db": "ok" }`.
-An unavailable database returns `503` with
-`{ "status": "degraded", "db": "unreachable" }`.
-
-Readiness returns `200` with `{ "status": "ready" }` when auth configuration,
-the selected schema checks, and auth initialization succeed; otherwise it returns
-`503` with `{ "status": "not-ready" }`. It does not check all migrations or
+Liveness returns `200` with `{ "status": "ok" }` even during a database outage.
+Readiness returns `200` with `{ "status": "ready" }` when database reachability,
+URL settings, and selected schema checks succeed; failures and draining return
+`503` with `{ "status": "not-ready" }`. Startup validates auth configuration and
+constructs auth before listening. Readiness does not check all migrations or
 complete a sign-in. See the [API Reference](../reference/api#get-apihealthready).
 
 The web also serves `/privacy` and `/terms` without requiring sign-in. Both
-currently display draft documents awaiting operator details and deployment confirmation.
+identify the operator and contact address and show an effective date of
+25 September 2026.
 
 ## Start individual workspaces
 
@@ -222,7 +184,7 @@ for the optional DB-backed test and [Deployment](../operations/deployment) for
 application images, runtime secrets, and migration ordering.
 
 `pnpm db:down` runs `docker compose -f docker-compose.dev.yml down`, stopping
-the development stack without removing its named volume. `pnpm start` runs
+the local PostgreSQL container without removing its named volume. `pnpm start` runs
 workspace start scripts, including the built API and one-shot worker, Vite
 preview, and the Docusaurus development server. For Vite preview, align
 `WEB_ORIGIN` with its actual port.

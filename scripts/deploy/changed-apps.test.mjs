@@ -11,7 +11,8 @@ const production = ["api", "web", "docs", "worker"];
 
 test("selects individual apps and combines changes without duplicates", () => {
   for (const app of all) {
-    assert.deepEqual(selectApps([`apps/${app}/Dockerfile`]), [app]);
+    assert.deepEqual(selectApps([`deploy/${app}/Dockerfile`]), [app]);
+    assert.deepEqual(selectApps([`apps/${app}/src/index.ts`]), [app]);
   }
   assert.deepEqual(
     selectApps([

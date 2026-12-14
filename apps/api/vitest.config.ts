@@ -1,16 +1,19 @@
-import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
     environment: "node",
-    exclude: ["**/node_modules/**", "**/dist/**", "**/src/test/integration/**"],
+    include: ["tests/src/**/*.test.ts"],
+    exclude: ["**/node_modules/**", "**/dist/**"],
   },
   resolve: {
     alias: {
-      "@middleware": path.resolve(__dirname, "./src/middleware"),
-      "@features": path.resolve(__dirname, "./src/features"),
-      "@config": path.resolve(__dirname, "./src/config"),
+      "@middleware": fileURLToPath(
+        new URL("./src/middleware", import.meta.url),
+      ),
+      "@features": fileURLToPath(new URL("./src/features", import.meta.url)),
+      "@config": fileURLToPath(new URL("./src/config", import.meta.url)),
     },
   },
 });
